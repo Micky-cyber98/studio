@@ -1,20 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Wand2, Loader2 } from 'lucide-react';
-import { employees } from '@/lib/data';
 import { generateTimesheetAction } from './actions';
 import { useToast } from '@/hooks/use-toast';
+import { useFirestore } from '@/firebase';
+import { useCollection } from '@/firebase/firestore/use-collection';
+import type { Employee } from '@/lib/types';
+import { collection } from 'firebase/firestore';
 
 export default function TimesheetsPage() {
   const [selectedEmployee, setSelectedEmployee] = useState<string>('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [generatedTimesheet, setGeneratedTimesheet] = useState<string | null>(null);
   const { toast } = useToast();
+  const firestore = useFirestore();
+
+  const employeesQuery = useMemo(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'employees');
+  }, [firestore]);
+  const { data: employees, isLoading: isLoadingEmployees } = useCollection<Employee>(employeesQuery);
 
   const handleGenerate = async () => {
     if (!selectedEmployee) {
@@ -26,7 +36,7 @@ export default function TimesheetsPage() {
       return;
     }
     
-    setIsLoading(true);
+    setIsGenerating(true);
     setGeneratedTimesheet(null);
 
     const result = await generateTimesheetAction({ employeeId: selectedEmployee });
@@ -51,10 +61,10 @@ export default function TimesheetsPage() {
       }
     }
     
-    setIsLoading(false);
+    setIsGenerating(false);
   };
   
-  const selectedEmployeeData = employees.find(e => e.id === selectedEmployee);
+  const selectedEmployeeData = employees?.find(e => e.id === selectedEmployee);
 
   return (
     <>
@@ -70,12 +80,12 @@ export default function TimesheetsPage() {
                 <label htmlFor="employee" className="block text-sm font-medium text-gray-700 mb-1">
                   Select Employee
                 </label>
-                <Select onValueChange={setSelectedEmployee} value={selectedEmployee}>
+                <Select onValueChange={setSelectedEmployee} value={selectedEmployee} disabled={isLoadingEmployees}>
                   <SelectTrigger id="employee">
-                    <SelectValue placeholder="Select an employee" />
+                    <SelectValue placeholder={isLoadingEmployees ? "Loading..." : "Select an employee"} />
                   </SelectTrigger>
                   <SelectContent>
-                    {employees.map(employee => (
+                    {employees?.map(employee => (
                       <SelectItem key={employee.id} value={employee.id}>
                         {employee.name}
                       </SelectItem>
@@ -83,8 +93,8 @@ export default function TimesheetsPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <Button onClick={handleGenerate} disabled={isLoading || !selectedEmployee} className="w-full">
-                {isLoading ? (
+              <Button onClick={handleGenerate} disabled={isGenerating || !selectedEmployee} className="w-full">
+                {isGenerating ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <Wand2 className="mr-2 h-4 w-4" />
@@ -101,7 +111,7 @@ export default function TimesheetsPage() {
               <CardDescription>Review the AI-generated timesheet below. You can copy and finalize it.</CardDescription>
             </CardHeader>
             <CardContent>
-              {isLoading && (
+              {isGenerating && (
                 <div className="flex flex-col items-center justify-center h-48">
                   <Loader2 className="h-8 w-8 animate-spin text-primary" />
                   <p className="mt-2 text-muted-foreground">Generating timesheet for {selectedEmployeeData?.name}...</p>
@@ -114,7 +124,7 @@ export default function TimesheetsPage() {
                   </code>
                 </pre>
               )}
-               {!isLoading && !generatedTimesheet && (
+               {!isGenerating && !generatedTimesheet && (
                 <div className="flex flex-col items-center justify-center h-48 border-2 border-dashed rounded-lg">
                   <p className="text-muted-foreground">Select an employee and click "Generate with AI".</p>
                 </div>
