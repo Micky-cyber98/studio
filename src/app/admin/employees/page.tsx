@@ -1,12 +1,26 @@
+'use client';
+
+import { useMemo } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { PlusCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { employees } from '@/lib/data';
+import { useCollection } from '@/firebase/firestore/use-collection';
+import type { Employee } from '@/lib/types';
+import { collection } from 'firebase/firestore';
+import { useFirestore } from '@/firebase';
 
 export default function EmployeesPage() {
+  const firestore = useFirestore();
+  const employeesQuery = useMemo(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'employees');
+  }, [firestore]);
+
+  const { data: employees, isLoading } = useCollection<Employee>(employeesQuery);
+
   return (
     <>
       <PageHeader title="Employees" description="Manage your company's employees.">
@@ -30,7 +44,14 @@ export default function EmployeesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {employees.map((employee) => (
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-center">
+                    Loading employees...
+                  </TableCell>
+                </TableRow>
+              )}
+              {employees?.map((employee) => (
                 <TableRow key={employee.id}>
                   <TableCell>
                     <div className="flex items-center gap-3">
@@ -49,6 +70,13 @@ export default function EmployeesPage() {
                   <TableCell>{employee.jobTitle}</TableCell>
                 </TableRow>
               ))}
+               {!isLoading && employees?.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-center text-muted-foreground">
+                    No employees found. Try seeding the database from the dashboard.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </CardContent>

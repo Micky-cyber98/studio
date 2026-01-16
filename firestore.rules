@@ -1,0 +1,13 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // For now, allow read/write access to authenticated users.
+    // In a production app, you should secure this further.
+    // For example, employees should only be able to read their own data,
+    // and admins should have broader access.
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}

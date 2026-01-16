@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -14,9 +14,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { CalendarIcon } from 'lucide-react';
-import { submitLeaveRequest } from './actions';
 import { useToast } from '@/hooks/use-toast';
 import { useRouter } from 'next/navigation';
+import { useFirestore } from '@/firebase';
+import { addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 const leaveRequestSchema = z.object({
   leaveType: z.enum(['Vacation', 'Sick Leave', 'Personal'], {
@@ -39,23 +40,47 @@ type LeaveRequestFormValues = z.infer<typeof leaveRequestSchema>;
 export default function LeaveRequestPage() {
   const { toast } = useToast();
   const router = useRouter();
+  const firestore = useFirestore();
 
   const form = useForm<LeaveRequestFormValues>({
     resolver: zodResolver(leaveRequestSchema),
   });
 
   const onSubmit = async (data: LeaveRequestFormValues) => {
-    const result = await submitLeaveRequest(data);
-    if (result.success) {
+    if (!firestore) {
+      toast({
+        title: 'Error',
+        description: 'Firestore is not available.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    // For demonstration, we'll hard-code the employee ID.
+    // In a real app, this would come from the authenticated user's session.
+    const employeeId = 'EMP001';
+
+    try {
+      await addDoc(collection(firestore, 'leaveRequests'), {
+        ...data,
+        employeeId,
+        status: 'Pending',
+        startDate: Timestamp.fromDate(data.startDate),
+        endDate: Timestamp.fromDate(data.endDate),
+        createdAt: serverTimestamp(),
+      });
+
       toast({
         title: 'Request Submitted',
         description: 'Your leave request has been successfully submitted for review.',
       });
       router.push('/employee/time-clock');
-    } else {
+
+    } catch (error) {
+      console.error("Error submitting leave request:", error);
       toast({
         title: 'Submission Failed',
-        description: result.error || 'An unknown error occurred.',
+        description: 'An unexpected error occurred. Please try again.',
         variant: 'destructive',
       });
     }

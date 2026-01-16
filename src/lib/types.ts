@@ -1,3 +1,5 @@
+import { Timestamp } from 'firebase/firestore';
+
 export type Employee = {
   id: string;
   name: string;
@@ -22,8 +24,16 @@ export type LeaveRequest = {
   id: string;
   employeeId: string;
   leaveType: 'Vacation' | 'Sick Leave' | 'Personal';
-  startDate: string;
-  endDate: string;
+  startDate: Date | Timestamp;
+  endDate: Date | Timestamp;
   reason: string;
   status: 'Pending' | 'Approved' | 'Rejected';
 };
+
+export type TimeEntry = {
+  id: string;
+  employeeId: string;
+  clockIn: Date | Timestamp;
+  clockOut: Date | Timestamp | null;
+  selfie: string | null;
+}

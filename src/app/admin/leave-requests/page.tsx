@@ -1,10 +1,15 @@
+'use client';
+
+import { useMemo } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { leaveRequests, employees } from '@/lib/data';
-import type { LeaveRequest } from '@/lib/types';
+import { useCollection } from '@/firebase/firestore/use-collection';
+import { useFirestore } from '@/firebase';
+import { collection } from 'firebase/firestore';
+import type { LeaveRequest, Employee } from '@/lib/types';
 import { format } from 'date-fns';
 
 function getStatusVariant(status: LeaveRequest['status']) {
@@ -21,8 +26,27 @@ function getStatusVariant(status: LeaveRequest['status']) {
 }
 
 export default function LeaveRequestsPage() {
+  const firestore = useFirestore();
+
+  const leaveRequestsQuery = useMemo(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'leaveRequests');
+  }, [firestore]);
+  const { data: leaveRequests, isLoading: isLoadingLeave } = useCollection<LeaveRequest>(leaveRequestsQuery);
+
+  const employeesQuery = useMemo(() => {
+    if (!firestore) return null;
+    return collection(firestore, 'employees');
+  }, [firestore]);
+  const { data: employees, isLoading: isLoadingEmployees } = useCollection<Employee>(employeesQuery);
+
+  const employeeMap = useMemo(() => {
+    if (!employees) return new Map();
+    return new Map(employees.map(e => [e.id, e.name]));
+  }, [employees]);
+
   const getEmployeeName = (employeeId: string) => {
-    return employees.find(e => e.id === employeeId)?.name || 'Unknown Employee';
+    return employeeMap.get(employeeId) || 'Unknown Employee';
   }
   
   return (
@@ -45,10 +69,17 @@ export default function LeaveRequestsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {leaveRequests.map((request) => (
+              {(isLoadingLeave || isLoadingEmployees) && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center">Loading requests...</TableCell>
+                </TableRow>
+              )}
+              {leaveRequests?.map((request) => (
                 <TableRow key={request.id}>
                   <TableCell className="font-medium">{getEmployeeName(request.employeeId)}</TableCell>
-                  <TableCell>{format(new Date(request.startDate), 'MMM dd, yyyy')} - {format(new Date(request.endDate), 'MMM dd, yyyy')}</TableCell>
+                  <TableCell>
+                    {format((request.startDate as any).toDate(), 'MMM dd, yyyy')} - {format((request.endDate as any).toDate(), 'MMM dd, yyyy')}
+                  </TableCell>
                   <TableCell>{request.leaveType}</TableCell>
                   <TableCell className="max-w-xs truncate">{request.reason}</TableCell>
                   <TableCell>
@@ -66,6 +97,13 @@ export default function LeaveRequestsPage() {
                   </TableCell>
                 </TableRow>
               ))}
+               {!isLoadingLeave && leaveRequests?.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-muted-foreground">
+                    No leave requests found.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </CardContent>

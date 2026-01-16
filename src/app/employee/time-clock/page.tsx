@@ -1,32 +1,52 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Clock, LogIn, LogOut, PlusCircle, CalendarPlus, Camera } from 'lucide-react';
+import { Clock, LogIn, LogOut, PlusCircle, CalendarPlus, Camera, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-
-type TimeEntry = {
-  clockIn: Date;
-  clockOut: Date | null;
-  selfie: string | null;
-};
+import { useFirestore } from '@/firebase';
+import { collection, query, where, orderBy, limit, addDoc, doc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { useCollection } from '@/firebase/firestore/use-collection';
+import type { TimeEntry } from '@/lib/types';
+import { startOfDay, endOfDay } from 'date-fns';
 
 export default function TimeClockPage() {
-  const [isClockedIn, setIsClockedIn] = useState(false);
-  const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [sessionTime, setSessionTime] = useState(0);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean | undefined>(undefined);
+  const [isProcessing, setIsProcessing] = useState(false);
   
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { toast } = useToast();
+  const firestore = useFirestore();
+
+  // For demonstration, we'll hard-code the employee ID.
+  // In a real app, this would come from the authenticated user's session.
+  const employeeId = 'EMP001';
+
+  const timeEntriesQuery = useMemo(() => {
+    if (!firestore) return null;
+    const todayStart = startOfDay(new Date());
+    const todayEnd = endOfDay(new Date());
+    return query(
+      collection(firestore, 'employees', employeeId, 'timeEntries'),
+      where('clockIn', '>=', todayStart),
+      where('clockIn', '<=', todayEnd),
+      orderBy('clockIn', 'desc')
+    );
+  }, [firestore]);
+
+  const { data: timeEntries, isLoading: isLoadingEntries } = useCollection<TimeEntry>(timeEntriesQuery);
+
+  const lastEntry = useMemo(() => timeEntries?.[0], [timeEntries]);
+  const isClockedIn = useMemo(() => lastEntry?.clockOut === null, [lastEntry]);
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -36,13 +56,8 @@ export default function TimeClockPage() {
   useEffect(() => {
     const getCameraPermission = async () => {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        console.error('Camera API not supported in this browser');
+        console.error('Camera API not supported');
         setHasCameraPermission(false);
-        toast({
-          variant: 'destructive',
-          title: 'Camera Not Supported',
-          description: 'Your browser does not support camera access.',
-        });
         return;
       }
       try {
@@ -54,62 +69,68 @@ export default function TimeClockPage() {
       } catch (error) {
         console.error('Error accessing camera:', error);
         setHasCameraPermission(false);
-        toast({
-          variant: 'destructive',
-          title: 'Camera Access Denied',
-          description: 'Please enable camera permissions in your browser settings to use this app.',
-        });
       }
     };
-
     getCameraPermission();
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
-    if (isClockedIn) {
-      const currentEntry = timeEntries[timeEntries.length - 1];
-      if (currentEntry) {
-        setSessionTime(Math.floor((new Date().getTime() - currentEntry.clockIn.getTime()) / 1000));
-        interval = setInterval(() => {
-          setSessionTime(Math.floor((new Date().getTime() - currentEntry.clockIn.getTime()) / 1000));
-        }, 1000);
-      }
+    if (isClockedIn && lastEntry?.clockIn) {
+      const clockInTime = (lastEntry.clockIn as any).toDate().getTime();
+      setSessionTime(Math.floor((new Date().getTime() - clockInTime) / 1000));
+      interval = setInterval(() => {
+        setSessionTime(Math.floor((new Date().getTime() - clockInTime) / 1000));
+      }, 1000);
+    } else {
+      setSessionTime(0);
     }
     return () => clearInterval(interval);
-  }, [isClockedIn, timeEntries]);
+  }, [isClockedIn, lastEntry]);
 
-  const handleClockToggle = () => {
-    if (isClockedIn) {
-      const updatedEntries = [...timeEntries];
-      updatedEntries[updatedEntries.length - 1].clockOut = new Date();
-      setTimeEntries(updatedEntries);
-    } else {
-      // Clocking in
+  const handleClockToggle = async () => {
+    if (!firestore) return;
+    setIsProcessing(true);
+
+    const employeeDocRef = doc(firestore, 'employees', employeeId);
+
+    if (isClockedIn) { // Clocking Out
+      if (lastEntry?.id) {
+        const timeEntryDocRef = doc(firestore, 'employees', employeeId, 'timeEntries', lastEntry.id);
+        await updateDoc(timeEntryDocRef, { clockOut: serverTimestamp() });
+        await updateDoc(employeeDocRef, { status: 'Clocked Out', lastActionTime: format(new Date(), 'hh:mm a') });
+        toast({ title: "Clocked Out", description: "Your work session has ended." });
+      }
+    } else { // Clocking In
       let selfieDataUrl: string | null = null;
       if (videoRef.current && canvasRef.current) {
         const video = videoRef.current;
         const canvas = canvasRef.current;
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
-        const context = canvas.getContext('2d');
-        if (context) {
-          context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
-          selfieDataUrl = canvas.toDataURL('image/jpeg');
-        }
+        canvas.getContext('2d')?.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+        selfieDataUrl = canvas.toDataURL('image/jpeg');
       }
 
       if (!selfieDataUrl) {
-          toast({
-              variant: "destructive",
-              title: "Could not capture selfie",
-              description: "Please ensure your camera is not obstructed and permissions are granted.",
-          });
+          toast({ variant: "destructive", title: "Could not capture selfie" });
+          setIsProcessing(false);
           return;
       }
-      setTimeEntries([...timeEntries, { clockIn: new Date(), clockOut: null, selfie: selfieDataUrl }]);
+
+      const newEntry: Partial<TimeEntry> = {
+        employeeId,
+        clockIn: serverTimestamp() as any,
+        clockOut: null,
+        selfie: selfieDataUrl,
+      };
+
+      const timeEntriesColRef = collection(firestore, 'employees', employeeId, 'timeEntries');
+      await addDoc(timeEntriesColRef, newEntry);
+      await updateDoc(employeeDocRef, { status: 'Clocked In', lastActionTime: format(new Date(), 'hh:mm a') });
+      toast({ title: "Clocked In", description: "Your work session has started." });
     }
-    setIsClockedIn(!isClockedIn);
+    setIsProcessing(false);
   };
 
   const formatDuration = (seconds: number) => {
@@ -142,9 +163,7 @@ export default function TimeClockPage() {
             {hasCameraPermission === false && (
               <Alert variant="destructive" className="mt-4">
                 <AlertTitle>Camera Access Required</AlertTitle>
-                <AlertDescription>
-                  Please allow camera access in your browser to use this feature.
-                </AlertDescription>
+                <AlertDescription>Please allow camera access to clock in.</AlertDescription>
               </Alert>
             )}
           </CardContent>
@@ -153,8 +172,8 @@ export default function TimeClockPage() {
 
       <Card className="mb-6">
         <CardContent className="pt-6">
-          <Button onClick={handleClockToggle} className="w-full h-16 text-xl" disabled={!isClockedIn && hasCameraPermission !== true}>
-            {isClockedIn ? <><LogOut className="mr-2" /> Clock Out</> : <><LogIn className="mr-2" /> Clock In</>}
+          <Button onClick={handleClockToggle} className="w-full h-16 text-xl" disabled={(!isClockedIn && hasCameraPermission !== true) || isProcessing || isLoadingEntries}>
+            {isProcessing ? <Loader2 className="mr-2 animate-spin" /> : (isClockedIn ? <><LogOut className="mr-2" /> Clock Out</> : <><LogIn className="mr-2" /> Clock In</>)}
           </Button>
           {isClockedIn && (
             <div className="mt-4 text-center">
@@ -167,13 +186,9 @@ export default function TimeClockPage() {
       
       <div className="grid grid-cols-2 gap-4 mb-6">
         <Button variant="outline" asChild>
-            <Link href="/employee/leave">
-                <CalendarPlus className="mr-2 h-4 w-4"/> Request Leave
-            </Link>
+          <Link href="/employee/leave"><CalendarPlus className="mr-2 h-4 w-4"/> Request Leave</Link>
         </Button>
-        <Button variant="outline">
-          <PlusCircle className="mr-2 h-4 w-4"/> Add Manual Entry
-        </Button>
+        <Button variant="outline"><PlusCircle className="mr-2 h-4 w-4"/> Add Manual Entry</Button>
       </div>
 
       <Card>
@@ -191,25 +206,21 @@ export default function TimeClockPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {timeEntries.length > 0 ? timeEntries.map((entry, index) => (
-                <TableRow key={index}>
+              {isLoadingEntries ? (
+                 <TableRow><TableCell colSpan={4} className="text-center">Loading entries...</TableCell></TableRow>
+              ) : timeEntries && timeEntries.length > 0 ? timeEntries.map((entry) => (
+                <TableRow key={entry.id}>
                   <TableCell>
-                    {entry.selfie ? (
-                      <Image src={entry.selfie} alt={`Selfie for clock-in at ${format(entry.clockIn, 'hh:mm a')}`} width={40} height={40} className="rounded-full aspect-square object-cover" />
-                    ) : null}
+                    {entry.selfie && <Image src={entry.selfie} alt={`Selfie`} width={40} height={40} className="rounded-full aspect-square object-cover" />}
                   </TableCell>
-                  <TableCell>{format(entry.clockIn, 'hh:mm a')}</TableCell>
-                  <TableCell>{entry.clockOut ? format(entry.clockOut, 'hh:mm a') : '...'}</TableCell>
+                  <TableCell>{format((entry.clockIn as any).toDate(), 'hh:mm a')}</TableCell>
+                  <TableCell>{entry.clockOut ? format((entry.clockOut as any).toDate(), 'hh:mm a') : '...'}</TableCell>
                   <TableCell>
-                    {entry.clockOut
-                      ? formatDuration(Math.floor((entry.clockOut.getTime() - entry.clockIn.getTime()) / 1000))
-                      : '...'}
+                    {entry.clockOut ? formatDuration(Math.floor(((entry.clockOut as any).toDate().getTime() - (entry.clockIn as any).toDate().getTime()) / 1000)) : '...'}
                   </TableCell>
                 </TableRow>
               )) : (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-muted-foreground">No entries for today.</TableCell>
-                </TableRow>
+                <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No entries for today.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>

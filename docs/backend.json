@@ -1,0 +1,63 @@
+{
+  "entities": {
+    "Employee": {
+      "title": "Employee",
+      "description": "Represents an employee in the system.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "The unique identifier for the employee." },
+        "name": { "type": "string", "description": "The full name of the employee." },
+        "email": { "type": "string", "format": "email", "description": "The employee's email address." },
+        "department": { "type": "string", "description": "The department the employee belongs to." },
+        "jobTitle": { "type": "string", "description": "The employee's job title." },
+        "avatar": { "type": "string", "format": "uri", "description": "URL for the employee's avatar image." },
+        "status": { "type": "string", "enum": ["Clocked In", "Clocked Out"], "description": "The current attendance status of the employee." },
+        "lastActionTime": { "type": "string", "description": "The timestamp of the last clock-in or clock-out action." }
+      },
+      "required": ["id", "name", "email"]
+    },
+    "TimeEntry": {
+      "title": "Time Entry",
+      "description": "Represents a single clock-in/clock-out entry for an employee.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "The ID of the employee this entry belongs to." },
+        "clockIn": { "type": "object", "description": "Timestamp of the clock-in event." },
+        "clockOut": { "type": "object", "description": "Timestamp of the clock-out event." },
+        "selfie": { "type": "string", "description": "Data URL of the selfie taken at clock-in." }
+      },
+      "required": ["employeeId", "clockIn"]
+    },
+    "LeaveRequest": {
+      "title": "Leave Request",
+      "description": "Represents a leave request from an employee.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "description": "The ID of the employee making the request." },
+        "leaveType": { "type": "string", "enum": ["Vacation", "Sick Leave", "Personal"], "description": "The type of leave requested." },
+        "startDate": { "type": "object", "description": "Start date of the leave." },
+        "endDate": { "type": "object", "description": "End date of the leave." },
+        "reason": { "type": "string", "description": "The reason for the leave request." },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"], "description": "The status of the leave request." }
+      },
+      "required": ["employeeId", "leaveType", "startDate", "endDate", "status"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Stores employee profile information. Documents are identified by employee ID."
+    },
+    "/employees/{employeeId}/timeEntries/{timeEntryId}": {
+      "schema": { "$ref": "#/entities/TimeEntry" },
+      "description": "Stores all time clock entries for a specific employee."
+    },
+    "/leaveRequests/{leaveRequestId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Stores all leave requests from all employees."
+    }
+  }
+}
