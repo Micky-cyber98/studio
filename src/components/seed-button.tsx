@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from './ui/button';
 import { useFirestore } from '@/firebase';
-import { doc, writeBatch } from 'firebase/firestore';
+import { doc, writeBatch, collection } from 'firebase/firestore';
 import { Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Employee, LeaveRequest } from '@/lib/types';
@@ -69,10 +69,4 @@ export function SeedButton() {
       Seed Database
     </Button>
   );
-}
-
-// Helper to get a collection ref - writeBatch needs it.
-function collection(firestore: any, path: string) {
-    const { collection: col } = require("firebase/firestore");
-    return col(firestore, path);
 }
